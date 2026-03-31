@@ -1,0 +1,148 @@
+{
+  "spec_version": "1.0",
+  "package": {
+    "name": "customer-support-swarm",
+    "version": "0.1.0",
+    "description": "Agent swarm for customer support triage and resolution"
+  },
+  "llm": {
+    "default_provider": {
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "OPENAI_API_KEY",
+      "model": "gpt-4.1-mini",
+      "temperature": 0.1,
+      "timeout_seconds": 90,
+      "max_retries": 3,
+      "capability_labels": ["general", "fast"]
+    },
+    "profiles": {
+      "planner": {
+        "model": "gpt-4.1",
+        "base_url": "https://api.openai.com/v1",
+        "api_key_env": "OPENAI_API_KEY",
+        "temperature": 0.0,
+        "timeout_seconds": 120,
+        "max_retries": 3,
+        "capability_labels": ["reasoning"]
+      },
+      "reviewer": {
+        "model": "gpt-4.1",
+        "base_url": "https://api.openai.com/v1",
+        "api_key_env": "OPENAI_API_KEY",
+        "temperature": 0.0,
+        "timeout_seconds": 120,
+        "max_retries": 3,
+        "capability_labels": ["reasoning", "quality"]
+      }
+    }
+  },
+  "goal": {
+    "mission": "Analyze incoming support requests, retrieve account and knowledge-base context, generate responses, and review them before sending.",
+    "success_criteria": [
+      "correct classification",
+      "evidence-backed response",
+      "quality review completed"
+    ],
+    "constraints": [
+      "never expose secrets",
+      "require approval for refunds over 100 USD"
+    ]
+  },
+  "tools": [
+    {
+      "id": "crm_api",
+      "type": "rest_api",
+      "description": "Customer account lookup and ticket update API",
+      "safety": "bounded_write",
+      "operations": [
+        {
+          "id": "get_customer",
+          "description": "Fetch a customer record",
+          "side_effect": "read_only"
+        },
+        {
+          "id": "update_ticket",
+          "description": "Update a support ticket",
+          "side_effect": "bounded_write",
+          "requires_approval": false
+        }
+      ]
+    },
+    {
+      "id": "support_docs",
+      "type": "vector_db",
+      "description": "Knowledge base semantic retrieval",
+      "safety": "read_only"
+    },
+    {
+      "id": "workspace_files",
+      "type": "files",
+      "description": "Access local policy files",
+      "safety": "read_only"
+    }
+  ],
+  "templates": [
+    {
+      "id": "planner_template",
+      "role": "planner",
+      "responsibilities": ["decompose work", "assign agents"],
+      "reasoning_style": "deliberate",
+      "behavior_rules": ["always produce a verifiable plan"]
+    },
+    {
+      "id": "reviewer_template",
+      "role": "reviewer",
+      "responsibilities": ["verify outputs", "enforce quality gates"],
+      "reasoning_style": "critical",
+      "behavior_rules": ["block low-confidence answers"]
+    }
+  ],
+  "agents": [
+    {
+      "id": "planner-1",
+      "template": "planner_template",
+      "goal_slice": "decompose and coordinate the entire workflow",
+      "toolset": ["crm_api", "support_docs", "workspace_files"],
+      "model_profile": "planner",
+      "handoff_targets": ["reviewer-1"]
+    },
+    {
+      "id": "reviewer-1",
+      "template": "reviewer_template",
+      "goal_slice": "review the generated response before completion",
+      "toolset": ["support_docs", "workspace_files"],
+      "model_profile": "reviewer"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "primary",
+      "name": "Primary support workflow",
+      "strategy": "planner-executor-reviewer",
+      "steps": [
+        {"id": "plan", "type": "plan"},
+        {"id": "execute", "type": "execute"},
+        {"id": "review", "type": "evaluate"}
+      ]
+    }
+  ],
+  "policies": {
+    "max_iterations": 8,
+    "max_parallelism": 3,
+    "max_cost": 50.0,
+    "approval_required_for": ["refunds"],
+    "forbidden_tools": []
+  },
+  "memory": {
+    "shared_enabled": true,
+    "vector_enabled": true,
+    "retention_policy": "session"
+  },
+  "observability": {
+    "logs": "structured",
+    "traces": true
+  },
+  "deployment": {
+    "mode": "container"
+  }
+}
